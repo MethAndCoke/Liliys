@@ -23,6 +23,9 @@ body { background: var(--bg); color: var(--ink); font-family: "Nunito", "Trebuch
 .panel { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
 .sep { width: 2px; height: 22px; background: var(--ink); opacity: .25; border-radius: 2px; }
+.side { position: fixed; right: 14px; top: calc(70px + env(safe-area-inset-top, 0px)); z-index: 6; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
+.side button { padding: 5px 14px; text-align: center; }
+.side .sep { width: 100%; height: 2px; }
 button { font: inherit; font-size: .95rem; color: var(--ink); background: var(--panel); border: 3px solid var(--ink); border-radius: 999px; padding: 6px 16px; cursor: pointer; box-shadow: 0 3px 0 var(--ink); transition: transform .08s, box-shadow .08s; }
 button:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
 button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
@@ -61,18 +64,18 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 <div class="score" id="score" aria-live="polite">Points: 0</div>
 <div class="score tummy" id="tummy">Fed: 0 / 80,000</div>
 <div class="bubble" id="bubble" aria-live="polite"></div>
+<div class="row side" id="actions">
+  <button id="wave">Wave</button>
+  <button id="dance" aria-pressed="false">Dance</button>
+  <button id="pet">🤚 Pet +1,000</button>
+  <span class="sep"></span>
+  <button data-mood="happy" aria-pressed="true">Happy</button>
+  <button data-mood="wow" aria-pressed="false">Wow</button>
+  <button data-mood="sleepy" aria-pressed="false">Sleepy</button>
+  <span class="sep"></span>
+  <button id="sound" aria-label="Sound on. Click to mute.">🔊</button>
+</div>
 <div class="panel">
-  <div class="row">
-    <button id="wave">Wave</button>
-    <button id="dance" aria-pressed="false">Dance</button>
-    <button id="pet">🤚 Pet +1,000</button>
-    <span class="sep"></span>
-    <button data-mood="happy" aria-pressed="true">Happy</button>
-    <button data-mood="wow" aria-pressed="false">Wow</button>
-    <button data-mood="sleepy" aria-pressed="false">Sleepy</button>
-    <span class="sep"></span>
-    <button id="sound" aria-label="Sound on. Click to mute.">🔊</button>
-  </div>
   <div class="row" id="colors"></div>
   <div class="row" id="foods"></div>
   <p class="hint">Drag to spin. Click to jump (+1). Poke the antenna (+5). Leave it alone and it dances for +10 every 2 seconds. Food costs points. Click the fridge for free pudding (restocks every minute).</p>
@@ -276,7 +279,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
     if (exploding) return;
     doorUntil = clock.elapsedTime + 2.5;
     tickFridge();
-    if (stock < 1) { say('Empty! Next pudding in ' + fmt(secsLeft())); return; }
+    if (stock < 1) { say('Empty! Next pudding in ' + fmt(secsLeft())); tone(180, 0, 0.15, 'square', 0.05, 110); return; }
+    sfx.pudding();
     if (stock >= PUDDING_MAX) stockAt = Date.now();
     stock--; saveFridge(); showFridge();
     var before = Math.floor(eaten / EXPLODE_AT);
@@ -438,7 +442,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       document.body.appendChild(c);
       setTimeout((function (n) { return function () { n.remove(); }; })(c), 950);
     }
-    say('BOOOOM!');
+    say('BOOOOM!'); sfx.boom();
     setTimeout(function () {
       chr.visible = true; shadow.visible = true; growth = 0.2; puff = 0; sq = 0.3; sqv = 0;
       exploding = false; say('Waaah! Back to a baby!');
@@ -535,13 +539,33 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   function notes(list, gap, dur, type, vol) {
     list.forEach(function (f, i) { tone(f, i * gap, dur, type, vol); });
   }
+  function noise(dur, vol, cutoff) {
+    var a = audio(); if (!a) return;
+    var len = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+    var src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = buf; f.type = 'lowpass'; f.frequency.value = cutoff || 1200; g.gain.value = vol || 0.3;
+    src.connect(f); f.connect(g); g.connect(a.destination); src.start();
+  }
   var sfx = {
     click: function () { tone(520, 0, 0.08, 'square', 0.05, 880); },
     wave: function () { notes([523, 659, 784], 0.11, 0.18, 'triangle', 0.16); tone(784, 0.33, 0.3, 'triangle', 0.14, 988); },
     dance: function () { notes([262, 330, 392, 523, 392, 523, 659, 784], 0.09, 0.12, 'square', 0.07); },
     happy: function () { notes([523, 659, 784, 1047], 0.08, 0.16, 'triangle', 0.16); },
     wow: function () { tone(300, 0, 0.35, 'sine', 0.18, 1300); notes([1568, 1976, 2349], 0.08, 0.14, 'sine', 0.07); },
-    sleepy: function () { notes([494, 392, 330, 262], 0.3, 0.5, 'sine', 0.13); }
+    sleepy: function () { notes([494, 392, 330, 262], 0.3, 0.5, 'sine', 0.13); },
+    pudding: function () {
+      tone(220, 0, 0.22, 'sawtooth', 0.04, 140);
+      tone(380, 0.22, 0.12, 'sine', 0.2, 720);
+      tone(520, 0.36, 0.1, 'sine', 0.16, 300);
+      notes([784, 988, 1175], 0.07, 0.12, 'triangle', 0.1);
+    },
+    boom: function () {
+      noise(0.9, 0.5, 1800);
+      tone(130, 0, 0.9, 'sine', 0.4, 28);
+      tone(80, 0, 1.0, 'sawtooth', 0.12, 25);
+      tone(900, 0.02, 0.25, 'square', 0.05, 120);
+    }
   };
   // Gentle beat while dancing (also plays during AFK dancing once sound has been unlocked)
   setInterval(function () {
